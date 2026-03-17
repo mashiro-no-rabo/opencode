@@ -28,6 +28,14 @@ const options = {
     describe: "additional domains to allow for CORS",
     default: [] as string[],
   },
+  title: {
+    type: "string" as const,
+    describe: "custom page title for the web interface",
+  },
+  favicon: {
+    type: "string" as const,
+    describe: "custom favicon URL for the web interface",
+  },
 }
 
 export type NetworkOptions = InferredOptionTypes<typeof options>
@@ -55,6 +63,8 @@ export async function resolveNetworkOptions(args: NetworkOptions) {
   const configCors = config?.server?.cors ?? []
   const argsCors = Array.isArray(args.cors) ? args.cors : args.cors ? [args.cors] : []
   const cors = [...configCors, ...argsCors]
+  const title = args.title ?? config?.server?.title
+  const favicon = args.favicon ?? config?.server?.favicon
 
-  return { hostname, port, mdns, mdnsDomain, cors }
+  return { hostname, port, mdns, mdnsDomain, cors, title, favicon }
 }

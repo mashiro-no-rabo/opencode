@@ -56,7 +56,7 @@ const defaultSettings: Settings = {
   },
   appearance: {
     fontSize: 14,
-    font: "ibm-plex-mono",
+    font: "Fira Code",
   },
   keybinds: {},
   permissions: {
@@ -68,11 +68,11 @@ const defaultSettings: Settings = {
     errors: false,
   },
   sounds: {
-    agentEnabled: true,
+    agentEnabled: false,
     agent: "staplebops-01",
-    permissionsEnabled: true,
+    permissionsEnabled: false,
     permissions: "staplebops-02",
-    errorsEnabled: true,
+    errorsEnabled: false,
     errors: "nope-03",
   },
 }
@@ -97,7 +97,9 @@ const monoFonts: Record<string, string> = {
 }
 
 export function monoFontFamily(font: string | undefined) {
-  return monoFonts[font ?? defaultSettings.appearance.font] ?? monoFonts[defaultSettings.appearance.font]
+  const resolved = font || defaultSettings.appearance.font
+  if (monoFonts[resolved]) return monoFonts[resolved]
+  return `"${resolved}", ${monoFallback}`
 }
 
 function withFallback<T>(read: () => T | undefined, fallback: T) {

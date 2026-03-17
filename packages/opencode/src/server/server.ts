@@ -8,6 +8,8 @@ import { streamSSE } from "hono/streaming"
 import { proxy } from "hono/proxy"
 import { basicAuth } from "hono/basic-auth"
 import z from "zod"
+import path from "path"
+import { existsSync } from "fs"
 import { Provider } from "../provider/provider"
 import { NamedError } from "@opencode-ai/util/error"
 import { LSP } from "../lsp"
@@ -55,7 +57,7 @@ export namespace Server {
 
   export const Default = lazy(() => createApp({}))
 
-  export const createApp = (opts: { cors?: string[] }): Hono => {
+  export const createApp = (opts: { cors?: string[]; title?: string; favicon?: string }): Hono => {
     const app = new Hono()
     return app
       .onError((err, c) => {
@@ -555,20 +557,65 @@ export namespace Server {
           })
         },
       )
+      .get("/__favicon__", async (c) => {
+        if (!opts.favicon) return c.notFound()
+        const file = Bun.file(opts.favicon)
+        if (!(await file.exists())) return c.notFound()
+        return new Response(file)
+      })
       .all("/*", async (c) => {
-        const path = c.req.path
+        const reqPath = c.req.path
 
-        const response = await proxy(`https://app.opencode.ai${path}`, {
+        // Serve from local app dist if available
+        const appDir = path.join(import.meta.dirname, "../../../app/dist")
+        if (existsSync(appDir)) {
+          const rewriteHtml = async (file: string) => {
+            let html = await Bun.file(file).text()
+            if (opts.title) html = html.replace(/<title>[^<]*<\/title>/, `<title>${opts.title}</title>`)
+            if (opts.favicon) {
+              html = html.replace(/<link[^>]*(?:favicon|apple-touch-icon|shortcut icon)[^>]*>\s*/gi, "")
+              html = html.replace("</head>", '<link rel="icon" href="/__favicon__">\n</head>')
+            }
+            return c.html(html)
+          }
+
+          const asset = path.join(appDir, reqPath)
+          const file = Bun.file(asset)
+          if (await file.exists()) {
+            if (reqPath === "/" || asset.endsWith(".html")) return rewriteHtml(asset)
+            return new Response(file)
+          }
+
+          // SPA fallback: serve index.html for client-side routes
+          const index = path.join(appDir, "index.html")
+          if (existsSync(index)) return rewriteHtml(index)
+        }
+
+        // Fallback: proxy to app.opencode.ai (for dev without local build)
+        const response = await proxy(`https://app.opencode.ai${reqPath}`, {
           ...c.req,
           headers: {
             ...c.req.raw.headers,
             host: "app.opencode.ai",
           },
         })
-        response.headers.set(
-          "Content-Security-Policy",
-          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; media-src 'self' data:; connect-src 'self' data:",
-        )
+        const csp =
+          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; media-src 'self' data:; connect-src 'self' data:"
+
+        const ct = response.headers.get("content-type") ?? ""
+        if (ct.includes("text/html") && (opts.title || opts.favicon)) {
+          let html = await response.text()
+          if (opts.title) html = html.replace(/<title>[^<]*<\/title>/, `<title>${opts.title}</title>`)
+          if (opts.favicon) {
+            html = html.replace(/<link[^>]*(?:favicon|apple-touch-icon|shortcut icon)[^>]*>\s*/gi, "")
+            html = html.replace("</head>", '<link rel="icon" href="/__favicon__">\n</head>')
+          }
+          const headers = new Headers(response.headers)
+          headers.set("Content-Security-Policy", csp)
+          return new Response(html, { status: response.status, headers })
+        }
+
+        response.headers.set("Content-Security-Policy", csp)
         return response
       })
   }
@@ -597,6 +644,8 @@ export namespace Server {
     mdns?: boolean
     mdnsDomain?: string
     cors?: string[]
+    title?: string
+    favicon?: string
   }) {
     url = new URL(`http://${opts.hostname}:${opts.port}`)
     const app = createApp(opts)
